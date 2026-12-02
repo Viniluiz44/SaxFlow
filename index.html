@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SaxFlow 0.3 — MIDI para partitura</title>
+<style>
+:root{color-scheme:dark;--bg:#080b12;--panel:#121b27;--line:#2b3949;--muted:#9eacbd;--txt:#eef4fb;--cyan:#54d9e8;--gold:#f4e85b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -25%,#1c3042 0,transparent 60%),var(--bg);color:var(--txt);font:14px/1.45 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:24px 16px 48px}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}.brand{font-size:24px;font-weight:850}.brand span{color:var(--cyan)}.muted{color:var(--muted);font-size:12px}
+.panel{background:linear-gradient(180deg,#162231,#101722);border:1px solid var(--line);border-radius:15px;padding:17px;margin-bottom:15px;box-shadow:0 14px 40px #0004}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}button,.file{border:1px solid #3a5269;background:#1b2c3d;color:var(--txt);padding:10px 14px;border-radius:9px;font-weight:650;cursor:pointer}button:hover,.file:hover{border-color:var(--cyan)}button.primary{background:var(--cyan);color:#061116;border-color:var(--cyan)}button:disabled{opacity:.4;cursor:not-allowed}input[type=file]{display:none}input[type=range]{accent-color:var(--cyan)}select{background:#1b2c3d;color:var(--txt);border:1px solid #3a5269;border-radius:8px;padding:8px}
+.stats{display:flex;gap:18px;flex-wrap:wrap;margin-top:13px;color:var(--muted);font-size:12px}.stats b{color:var(--txt)}.status{color:var(--cyan)}
+.canvaswrap{overflow:auto;background:#080c13;border:1px solid #293747;border-radius:12px}.canvaswrap canvas{display:block;width:100%;min-width:760px;height:auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px}.dot{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:5px}
+.note{font-size:12px;color:var(--muted);line-height:1.55}.note strong{color:#eaf1f8}
+@media(max-width:650px){main{padding:14px 9px}.head{align-items:flex-start;flex-direction:column}.panel{padding:12px}}
+</style>
+</head>
+<body><main>
+<header class="head"><div><div class="brand">Sax<span>Flow</span></div><div class="muted">MIDI original → partitura + digitação visual</div></div><div class="muted">Versão 0.3 · sax alto</div></header>
+<section class="panel">
+ <div class="row">
+  <div style="flex:1;min-width:220px"><b>Importe um arquivo MIDI</b><div class="muted">As alturas, oitavas e durações são lidas diretamente dos eventos MIDI.</div></div>
+  <label class="file" for="midi">＋ Escolher MIDI</label><input id="midi" type="file" accept=".mid,.midi,audio/midi">
+ </div>
+ <div class="row" style="margin-top:15px">
+  <button id="play" class="primary" disabled>▶ Tocar</button><button id="stop" disabled>■ Parar</button>
+  <label class="muted">Velocidade <input id="speed" type="range" min=".25" max="1.5" step=".05" value="1"> <b id="speedval">100%</b></label>
+  <label class="muted">Clave <select id="clef"><option value="treble">Sol</option><option value="bass">Fá</option></select></label>
+  <label class="muted">Grafia <select id="spelling"><option value="auto">Automática</option><option value="sharp">Preferir sustenidos</option><option value="flat">Preferir bemóis</option></select></label>
+ </div>
+ <div class="stats"><span>Arquivo: <b id="fname">nenhum</b></span><span>Duração: <b id="dur">—</b></span><span>Eventos de nota: <b id="count">—</b></span><span>Andamento: <b id="tempo">—</b></span><span>Compasso: <b id="meter">—</b></span><span>Tonalidade: <b id="key">—</b></span><span class="status" id="status">Aguardando MIDI</span></div>
+</section>
+<section class="panel">
+ <div class="row" style="justify-content:space-between;margin-bottom:12px"><b>Partitura musical</b><span class="muted">Notas e oitavas preservadas do MIDI</span></div>
+ <div class="canvaswrap"><canvas id="sheet" width="1500" height="310"></canvas></div>
+ <div class="note" style="margin-top:9px">A posição vertical é calculada diretamente do número MIDI e da clave selecionada. A largura e a posição horizontal representam o início e a duração reais do evento, respeitando o andamento e o compasso do arquivo.</div>
+</section>
+<section class="panel">
+ <div class="row" style="justify-content:space-between;margin-bottom:12px"><b>Mapa de digitação · Sax alto</b><div class="legend"><span><i class="dot" style="background:#ffb15c"></i>Superiores</span><span><i class="dot" style="background:#f1e84b"></i>Centrais</span><span><i class="dot" style="background:#8fc7ff"></i>Inferiores</span></div></div>
+ <div class="canvaswrap"><canvas id="fingers" width="1500" height="390"></canvas></div>
+</section>
+<section class="panel note"><strong>Sobre fidelidade:</strong> o site não reescreve nem transpõe os números MIDI. A partitura é uma representação visual desses mesmos números. MIDI padrão normalmente não guarda a clave; sax alto usa clave de sol como padrão, mas você pode escolher a clave. Armadura de clave e fórmula de compasso são lidas dos metadados quando presentes. Se a armadura não existir, o site estima uma sugestão pela distribuição das notas. A grafia enarmônica (por exemplo, Dó♯ ou Ré♭) pode ser escolhida sem mudar a altura MIDI. O mapa de digitação desta versão é uma tabela inicial de estudo e ainda precisa de validação para todas as notas e oitavas.</section>
+</main>
+<script type="module">
+import { Midi } from 'https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/+esm';
+const $=id=>document.getElementById(id), sc=$('sheet'),fc=$('fingers'),s=sc.getContext('2d'),f=fc.getContext('2d');
+let notes=[],duration=0,pos=0,playing=false,raf=0,last=0,speed=1,ctxAudio=null,tempo=120,num=4,den=4,keySig=null,tracks=[],scheduled=[];
+const COLORS=['#ffb15c','#f1e84b','#f1e84b','#f1e84b','#8fc7ff','#8fc7ff','#8fc7ff','#8fc7ff'];
+const FINGERS={
+'C':[1,1,1,1,1,1,1,0],'C#':[1,1,1,1,1,1,0,0],'D':[1,1,1,1,1,1,0,0],
+'D#':[1,1,1,1,1,0,0,0],'E':[1,1,1,1,1,0,0,0],'F':[1,1,1,1,0,0,0,0],
+'F#':[1,1,1,0,0,0,0,0],'G':[1,1,0,0,0,0,0,0],'G#':[1,0,0,0,0,0,0,0],
+'A':[0,1,0,0,0,0,0,0],'A#':[0,0,0,0,0,0,0,1],'B':[0,0,0,0,0,0,1,1]};
+const namesSharp=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const namesFlat=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+const letterIdx={C:0,D:1,E:2,F:3,G:4,A:5,B:6};
+const spellings={C:'Dó',D:'Ré',E:'Mi',F:'Fá',G:'Sol',A:'Lá',B:'Si'};
+const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+function keyAccidentals(k){
+ if(!k)return 0;
+ const map={'C':0,'G':1,'D':2,'A':3,'E':4,'B':5,'F#':6,'C#':7,'F':-1,'Bb':-2,'Eb':-3,'Ab':-4,'Db':-5,'Gb':-6,'Cb':-7};
+ return map[k.key]??0;
+}
+function pitchInfo(m){
+ let pc=((m%12)+12)%12, pref=$('spelling').value;
+ let arr=pref==='flat'?namesFlat:pref==='sharp'?namesSharp:(keyAccidentals(keySig)<0?namesFlat:namesSharp);
+ let nm=arr[pc], letter=nm[0], accidental=nm.length>1?nm.slice(1):'', octave=Math.floor(m/12)-1;
+ return {letter,accidental,octave,label:nm+octave,pc};
+}
+function midiToDiatonic(m){let p=pitchInfo(m),d=Math.floor(m/12)-1;return d*7+letterIdx[p.letter]}
+function staffY(m,clef,top,gap){
+ let di=midiToDiatonic(m), ref=clef==='treble'?4*7+letterIdx.E:3*7+letterIdx.G;
+ return top+4*gap-(di-ref)*(gap/2);
+}
+function estimateKey(){
+ let hist=Array(12).fill(0);notes.forEach(n=>hist[n.midi%12]+=n.duration||.1);
+ const major=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
+ const minor=[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+ let best=-Infinity,bk=0,mode='maior';
+ for(let k=0;k<12;k++)for(const [arr,md] of [[major,'maior'],[minor,'menor']]){
+  let score=0;for(let i=0;i<12;i++)score+=hist[(i+k)%12]*arr[i];
+  if(score>best){best=score;bk=k;mode=md}
+ }
+ return {tonic:namesSharp[bk],mode,accidentals:[0,2,4,5,7,9,11].includes(bk)?[0,2,4,5,7,9,11].indexOf(bk):0};
+}
+function keyLabel(k){return k?`${k.key} (${k.scale||'modo não indicado'})`:'não informada';}
+function drawStaff(){
+ const W=sc.width,H=sc.height,top=72,gap=13,bottom=top+4*gap,clef=$('clef').value;
+ s.clearRect(0,0,W,H);s.fillStyle='#090e16';s.fillRect(0,0,W,H);
+ s.fillStyle='#aab8c8';s.font='14px system-ui';s.fillText(`PARTITURA · ${clef==='treble'?'CLAVE DE SOL':'CLAVE DE FÁ'} · MIDI ORIGINAL`,20,27);
+ s.strokeStyle='#c0cad5';s.lineWidth=1.2;for(let i=0;i<5;i++){s.beginPath();s.moveTo(15,top+i*gap);s.lineTo(W-15,top+i*gap);s.stroke()}
+ s.fillStyle='#f1f5f9';s.font='65px serif';s.fillText(clef==='treble'?'𝄞':'𝄢',20,bottom+17);
+ let secPerBar=60/tempo*num*(4/den),px=110,cursor=190;
+ // key signature only if MIDI carries it; inferred key is informational, not written as metadata
+ if(keySig){let ka=keyAccidentals(keySig);s.font='24px serif';s.fillStyle='#f3f6fa';s.fillText(ka<0?'♭'.repeat(Math.min(7,Math.abs(ka))):'♯'.repeat(Math.min(7,ka)),85,top+29)}
+ let xAt=t=>cursor+(t-pos)*px;
+ let maxT=pos+(W-cursor)/px;
+ for(let bar=Math.max(0,Math.floor(pos/secPerBar)-1);bar<Math.ceil(maxT/secPerBar)+1;bar++){
+  let x=xAt(bar*secPerBar);if(x<cursor||x>W-10)continue;
+  s.strokeStyle='#536171';s.beginPath();s.moveTo(x,top-6);s.lineTo(x,bottom+7);s.stroke();
+  s.fillStyle='#8493a5';s.font='11px system-ui';s.fillText(String(bar+1),x+3,top-10);
+ }
+ // Draw exact note positions/durations; engraving uses event durations, no pitch quantization.
+ for(const n of notes){
+  let x=xAt(n.time);if(x<cursor-20||x>W+10)continue;
+  let y=staffY(n.midi,clef,top,gap),p=pitchInfo(n.midi),w=Math.max(5,n.duration*px);
+  s.strokeStyle='#e4ebf4';s.lineWidth=1;
+  if(y<top-2){for(let yy=top-gap;yy>=y-2;yy-=gap){s.beginPath();s.moveTo(x-10,yy);s.lineTo(x+10,yy);s.stroke()}}
+  if(y>bottom+2){for(let yy=bottom+gap;yy<=y+2;yy+=gap){s.beginPath();s.moveTo(x-10,yy);s.lineTo(x+10,yy);s.stroke()}}
+  // accidental displayed from spelling choice; MIDI pitch number remains untouched
+  if(p.accidental){s.fillStyle='#f5f7fa';s.font='20px serif';s.fillText(p.accidental==='b'?'♭':p.accidental==='#'?'♯':p.accidental==='##'?'𝄪':'𝄫',x-18,y+6)}
+  let whole=n.duration>=secPerBar*.85,half=!whole&&n.duration>=secPerBar*.4;
+  s.save();s.translate(x,y);s.rotate(-.28);s.beginPath();s.ellipse(0,0,7,5,0,0,Math.PI*2);s.fillStyle=(whole||half)?'#090e16':'#f5f7fa';s.fill();s.strokeStyle='#f5f7fa';s.lineWidth=1.4;s.stroke();s.restore();
+  if(!whole){let up=y>top+2*gap,sx=x+(up?6:-6),ey=y+(up?-34:34);s.strokeStyle='#f5f7fa';s.lineWidth=1.5;s.beginPath();s.moveTo(sx,y);s.lineTo(sx,ey);s.stroke();if(n.duration<secPerBar*.25){s.beginPath();s.moveTo(sx,ey);s.quadraticCurveTo(sx+15,ey+7,sx+7,ey+16);s.stroke()}}
+  s.fillStyle='#dbe5f0';s.font='11px system-ui';s.fillText(p.label,x-11,bottom+29);
+ }
+ // current position cursor
+ let cx=cursor;s.fillStyle= '#f4e85b';s.shadowColor='#f4e85b';s.shadowBlur=13;s.fillRect(cx-2,top-22,4,H-top+15);s.shadowBlur=0;
+}
+function drawFingers(){
+ const W=fc.width,H=fc.height,top=42,rowH=40,left=130,cursor=190,px=110;
+ f.clearRect(0,0,W,H);f.fillStyle='#090e16';f.fillRect(0,0,W,H);
+ const labels=['Oitava','Indicador E','Médio E','Anelar E','Indicador D','Médio D','Anelar D','Mindinho / graves'];
+ labels.forEach((l,i)=>{let y=top+i*rowH;f.fillStyle='#9eacbd';f.font='12px system-ui';f.fillText(l,15,y+18);f.strokeStyle='#202b38';f.beginPath();f.moveTo(left,y+rowH-3);f.lineTo(W-10,y+rowH-3);f.stroke()});
+ let xAt=t=>cursor+(t-pos)*px;
+ for(const n of notes){let x=xAt(n.time),w=Math.max(5,n.duration*px-2);if(x+w<left||x>W)continue;
+  // The file pitch is used directly; no +9 semitone transposition.
+  let pc=((n.midi%12)+12)%12,key=namesSharp[pc];let arr=FINGERS[key]||FINGERS.C;
+  arr.forEach((on,i)=>{if(on){f.fillStyle=COLORS[i];f.beginPath();f.roundRect(x,top+i*rowH+7,w,14,4);f.fill()}});
+ }
+ f.fillStyle='#f4e85b';f.shadowColor='#f4e85b';f.shadowBlur=13;f.fillRect(cursor-2,20,4,H-20);f.shadowBlur=0;
+}
+function render(){drawStaff();drawFingers()}
+function stop(){playing=false;cancelAnimationFrame(raf);$('play').textContent='▶ Tocar';scheduled.forEach(o=>{try{o.stop()}catch(e){}});scheduled=[]}
+function scheduleAudio(from){
+ if(!ctxAudio)ctxAudio=new AudioContext();
+ const now=ctxAudio.currentTime+.08;
+ notes.filter(n=>n.time+n.duration>from).forEach(n=>{
+  const start=now+Math.max(0,n.time-from)/speed,dur=n.duration/speed;
+  if(start>now+45)return;
+  const osc=ctxAudio.createOscillator(),gain=ctxAudio.createGain();
+  osc.type='sine';osc.frequency.value=440*Math.pow(2,(n.midi-69)/12);
+  gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(Math.max(.015,.12*(n.velocity||.7)),start+.025);
+  gain.gain.setValueAtTime(Math.max(.015,.12*(n.velocity||.7)),Math.max(start+.03,start+dur-.035));
+  gain.gain.exponentialRampToValueAtTime(.0001,start+dur);
+  osc.connect(gain);gain.connect(ctxAudio.destination);osc.start(start);osc.stop(start+dur+.02);scheduled.push(osc);
+ });
+}
+function tick(){if(!playing)return;let now=performance.now();pos+=(now-last)/1000*speed;last=now;if(pos>=duration){pos=duration;stop()}render();raf=requestAnimationFrame(tick)}
+function play(){if(!notes.length)return;if(pos>=duration)pos=0;playing=true;last=performance.now();$('play').textContent='Ⅱ Pausar';scheduleAudio(pos);tick()}
+$('play').onclick=()=>playing?stop():play();
+$('stop').onclick=()=>{stop();pos=0;render()};
+$('speed').oninput=e=>{speed=+e.target.value;$('speedval').textContent=Math.round(speed*100)+'%';};
+$('clef').onchange=render;$('spelling').onchange=render;
+$('midi').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;stop();$('status').textContent='Lendo eventos MIDI…';
+ try{
+  const midi=new Midi(await file.arrayBuffer());
+  tempo=midi.header.tempos?.[0]?.bpm||120;
+  const ts=midi.header.timeSignatures?.[0]?.timeSignature||[4,4];num=ts[0]||4;den=ts[1]||4;
+  keySig=midi.header.keySignatures?.[0]||null;
+  tracks=midi.tracks;
+  notes=tracks.filter(t=>!t.instrument.percussion).flatMap(t=>t.notes.map(n=>({midi:n.midi,time:n.time,duration:n.duration,velocity:n.velocity,track:t.name}))).sort((a,b)=>a.time-b.time);
+  if(!notes.length)throw new Error('O arquivo não contém notas melódicas.');
+  duration=Math.max(...notes.map(n=>n.time+n.duration));pos=0;
+  const inferred=estimateKey();
+  $('fname').textContent=file.name;$('dur').textContent=fmt(duration);$('count').textContent=notes.length;
+  $('tempo').textContent=Math.round(tempo*100)/100+' BPM';$('meter').textContent=num+'/'+den;
+  $('key').textContent=keySig?keyLabel(keySig):`${inferred.tonic} ${inferred.mode} (estimada)`;
+  $('status').textContent='MIDI carregado · notas sem transposição';
+  $('play').disabled=$('stop').disabled=false;render();
+ }catch(err){$('status').textContent='Falha na leitura';alert('Não foi possível ler o MIDI: '+err.message)}
+};
+render();
+</script></body></html>
